@@ -2,6 +2,13 @@ using ExamTwo.Models;
 
 namespace ExamTwo.Repositories
 {
+    public interface ICoffeeRepository
+    {
+        IReadOnlyList<Coffee> GetAll();
+        Coffee? GetByName(string name);
+        bool TryDecreaseStock(string name, int quantity);
+    }
+
     public class CoffeeRepository : ICoffeeRepository
     {
         private readonly object _lock = new();

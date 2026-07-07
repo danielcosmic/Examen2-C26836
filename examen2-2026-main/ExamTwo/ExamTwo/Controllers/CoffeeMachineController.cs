@@ -1,107 +1,66 @@
-﻿using Microsoft.AspNetCore.Http;
+using ExamTwo.Dtos;
+using ExamTwo.Exceptions;
+using ExamTwo.Repositories;
+using ExamTwo.Services;
 using Microsoft.AspNetCore.Mvc;
 
 namespace ExamTwo.Controllers
 {
-    public class CoffeeMachineController : Controller
+    [ApiController]
+    public class CoffeeMachineController : ControllerBase
     {
+        private readonly ICoffeeRepository _coffeeRepository;
+        private readonly ICoinRepository _coinRepository;
+        private readonly ICoffeeVendingService _vendingService;
 
-        private readonly Database _db;
-
-        public CoffeeMachineController(Database db)
+        public CoffeeMachineController(
+            ICoffeeRepository coffeeRepository,
+            ICoinRepository coinRepository,
+            ICoffeeVendingService vendingService)
         {
-            _db = db;
+            _coffeeRepository = coffeeRepository;
+            _coinRepository = coinRepository;
+            _vendingService = vendingService;
         }
 
-        [HttpGet("getCoffees")]
-        public ActionResult<Dictionary<string, int>> GetCoffeePrices()
+        [HttpGet("coffees")]
+        public ActionResult<IEnumerable<CoffeeDto>> GetCoffees()
         {
-            return Ok(_db.keyValues);
+            var coffees = _coffeeRepository.GetAll()
+                .Select(c => new CoffeeDto(c.Name, c.Price, c.Stock));
+
+            return Ok(coffees);
         }
 
-        [HttpGet("getCoffeePricesInCents")]
-        public ActionResult<Dictionary<string, int>> GetCoffeePricesInCents()
+        [HttpGet("machine-status")]
+        public ActionResult<MachineStatusDto> GetMachineStatus()
         {
-            return Ok(_db.keyValues2);
-        }
-
-        [HttpGet("getQuantity")]
-        public ActionResult<Dictionary<string, int>> GetQuantity()
-        {
-            return Ok(_db.keyValues3);
+            return Ok(new MachineStatusDto(!_coinRepository.HasAnyCoins()));
         }
 
         [HttpPost("buyCoffee")]
-        public ActionResult<string> BuyCoffee([FromBody] OrderRequest request)
+        public ActionResult<PurchaseResponseDto> BuyCoffee([FromBody] PurchaseRequestDto request)
         {
-            if (request.Order == null || request.Order.Count == 0)
-                return BadRequest("Ordem vacia.");
-
-            if (request.Payment.TotalAmount <= 0)
-                return BadRequest("Dinero insuficiente ");
-
             try
             {
-                var costoTotal = request.Order.Sum(o => _db.keyValues2.First(c => c.Key == o.Key).Value * o.Value);
-
-                if (request.Payment.TotalAmount < costoTotal)
-                { 
-                    return BadRequest("Dinero insuficiente ");
-                }
-
-
-                foreach (var cafe in request.Order)
-                {
-                    var selected = _db.keyValues.First(c => c.Key == cafe.Key).Key;
-                    if (cafe.Value > _db.keyValues[selected])
-                    {
-                        return $"No hay suficientes {selected} en la máquina.";
-                    }
-                    _db.keyValues[selected] -= cafe.Value;
-                }
-
-                var change = request.Payment.TotalAmount - costoTotal;
-                String result = $"Su vuelto es de: {change} colones. Desglose:";
-
-                foreach (var coin in _db.keyValues3.Keys.OrderByDescending(c => c))
-                {
-                    var count = Math.Min(change / coin, _db.keyValues3[coin]);
-                    if (count > 0)
-                    {
-                        result +=  $" {count} moneda de {coin},  ";              
-                        change -= coin * count;
-                    }
-                }
-
-
-                if (change > 0)
-                {
-                    return StatusCode(500, "No hay suficiente cambio en la máquina.");
-                }
-
-                return Ok(result);
+                return Ok(_vendingService.Buy(request));
             }
-            catch (ArgumentException ex)
+            catch (EmptyOrderException ex)
             {
                 return BadRequest(ex.Message);
             }
-            catch (Exception ex)
+            catch (InsufficientStockException ex)
             {
-                return StatusCode(500, ex.Message);
+                return BadRequest(ex.Message);
+            }
+            catch (InsufficientPaymentException ex)
+            {
+                return BadRequest(ex.Message);
+            }
+            catch (ChangeNotAvailableException ex)
+            {
+                return StatusCode(StatusCodes.Status422UnprocessableEntity, ex.Message);
             }
         }
-    }
-
-    public class OrderRequest
-    {
-        public Dictionary<string, int> Order { get; set; }
-        public Payment Payment { get; set; }
-    }
-
-    public class Payment
-    {
-        public int TotalAmount { get; set; }
-        public List<int> Coins { get; set; }
-        public List<int> Bills { get; set; }
     }
 }
